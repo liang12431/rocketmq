@@ -1,0 +1,58 @@
+flowchart TD
+    subgraph Cluster["RocketMQ 集群"]
+        subgraph Topic["Topic: order-events（逻辑命名空间）"]
+            subgraph BrokerA["Broker-A（存 Q0, Q1）"]
+                Q0["Queue-0\n[msg@offset=0, msg@offset=1, ...]"]
+                Q1["Queue-1\n[msg@offset=0, msg@offset=1, ...]"]
+            end
+            subgraph BrokerB["Broker-B（存 Q2, Q3）"]
+                Q2["Queue-2\n[msg@offset=0, ...]"]
+                Q3["Queue-3\n[msg@offset=0, ...]"]
+            end
+        end
+    end
+
+    subgraph MessageStructure["Message 结构（队列中的一条消息）"]
+        M["Message\n├─ topic: order-events\n├─ tags: CREATE\n├─ keys: ORDER-2024-001\n├─ body: {JSON内容}\n├─ msgId: 7F000001...\n└─ bornTimestamp: 1704067200000"]
+    end
+
+    subgraph TagFilter["Tag 过滤（两级）"]
+        TF1["Broker侧：ConsumeQueue\nTagHashCode(CREATE)=12345\n快速匹配，可能哈希碰撞"]
+        TF2["Client侧：精确字符串匹配\n消除哈希碰撞，100%准确"]
+        TF1 -->|"粗筛"| TF2
+    end
+
+    subgraph Groups["Consumer Groups（独立 Offset）"]
+        G1["Group: order-service\n订阅: tag=*\nQ0.offset=100, Q1.offset=88\nQ2.offset=95, Q3.offset=77"]
+        G2["Group: pay-service\n订阅: tag=PAY\nQ0.offset=100, Q1.offset=88\n（与order-service无关）"]
+        G3["Group: audit-service\n订阅: tag=CREATE||PAY\nQ0.offset=50, ...（消费较慢）"]
+    end
+
+    subgraph OffsetStorage["Offset 存储（Broker端）"]
+        OS["consumerOffset.json\n{\n  'order-events@order-service': {'0':100,'1':88,...},\n  'order-events@pay-service':   {'0':100,'1':88,...},\n  'order-events@audit-service': {'0':50, '1':45,...}\n}"]
+    end
+
+    subgraph RetryDLQ["失败重试体系"]
+        RT["%RETRY%order-service\n重试Topic（16次）\n延时：10s→30s→1m→...→2h"]
+        DLQ["%DLQ%order-service\n死信Topic\n超过16次，人工介入"]
+        RT -->|"超过最大重试次数"| DLQ
+    end
+
+    Q0 --> M
+    M --> TagFilter
+    TagFilter -->|"匹配则投递"| G1
+    TagFilter -->|"只投 PAY tag"| G2
+    TagFilter -->|"投 CREATE+PAY"| G3
+
+    G1 --> OffsetStorage
+    G2 --> OffsetStorage
+    G3 --> OffsetStorage
+
+    G1 -->|"消费失败 RECONSUME_LATER"| RT
+
+    style Topic fill:#e3f2fd,stroke:#1976D2
+    style Groups fill:#e8f5e9,stroke:#2E7D32
+    style MessageStructure fill:#fff9c4,stroke:#F57F17
+    style TagFilter fill:#fce4ec,stroke:#C62828
+    style OffsetStorage fill:#f3e5f5,stroke:#7B1FA2
+    style RetryDLQ fill:#ffebee,stroke:#B71C1C

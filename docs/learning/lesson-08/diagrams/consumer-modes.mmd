@@ -1,0 +1,15 @@
+graph TB
+    subgraph "Push Consumer (自动投递)"
+        B1[Broker] -->|长轮询返回消息| PS[PullMessageService]
+        PS --> PQ[ProcessQueue<br/>飞行窗口]
+        PQ -->|线程池自动投递| L[MessageListener<br/>用户回调]
+    end
+
+    subgraph "DefaultMQPullConsumer (已废弃)"
+        B2[Broker] -->|用户手动Pull| UC[用户代码<br/>手动管理Offset]
+    end
+
+    subgraph "LitePull Consumer (推荐)"
+        B3[Broker] -->|自动后台拉取| BUF[内部Buffer]
+        BUF -->|consumer.poll()| APP[应用代码<br/>类Kafka风格]
+    end

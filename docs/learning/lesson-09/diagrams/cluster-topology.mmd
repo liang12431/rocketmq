@@ -1,0 +1,24 @@
+```mermaid
+graph TB
+    subgraph "mqadmin clusterList 视角"
+        NS[NameServer :9876]
+        
+        subgraph "DefaultCluster"
+            subgraph "broker-a (Master)"
+                BaM[broker-a:10911<br/>Role:MASTER<br/>Version:V5_3_0]
+                BaM_info[putTPS: 1000<br/>getTransferredTPS: 800<br/>commitLogMinOffset: 0<br/>commitLogMaxOffset: 5000000]
+            end
+            subgraph "broker-a (Slave)"
+                BaS[broker-a-s1:10921<br/>Role:SLAVE<br/>slaveFallBehind: 0]
+            end
+            subgraph "broker-b (Master)"
+                BbM[broker-b:10911<br/>Role:MASTER]
+            end
+        end
+    end
+    
+    NS -->|注册信息| BaM
+    NS -->|注册信息| BaS
+    NS -->|注册信息| BbM
+    BaM -.->|主从同步| BaS
+```

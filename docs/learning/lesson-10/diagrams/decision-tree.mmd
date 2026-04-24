@@ -1,0 +1,66 @@
+flowchart TD
+    Start([开始选型]) --> Q1{需要事务消息<br/>或定时消息?}
+    
+    Q1 -->|是| Q2{已有Kafka运维经验?}
+    Q1 -->|否| Q3{主要用途是什么?}
+    
+    Q2 -->|是| Q2a{只需定时消息<br/>不需要轨迹/事务?}
+    Q2 -->|否| RMQ1[✅ RocketMQ<br/>事务+定时+轨迹全支持]
+    
+    Q2a -->|是| Q2b[考虑Kafka+延迟队列<br/>自研成本评估]
+    Q2a -->|否| RMQ2[✅ RocketMQ<br/>功能最全]
+    
+    Q2b --> Q2c{开发+维护成本<br/>是否可控?}
+    Q2c -->|是| KFK_DQ[Kafka + 开源延迟队列<br/>如 hasaki / delay-queue]
+    Q2c -->|否| RMQ6[✅ RocketMQ<br/>长期TCO更低]
+    
+    Q3 -->|日志/流处理/ETL| Q4{吞吐量需求?}
+    Q3 -->|微服务通知/RPC异步| Q5{消息量级?}
+    Q3 -->|云原生新平台| Q6{团队有BookKeeper<br/>运维能力?}
+    
+    Q4 -->|超高 >百万TPS| Q4a{需要Flink/Spark<br/>流处理集成?}
+    Q4 -->|高 十万级TPS| Q4b{需要消息功能?}
+    
+    Q4a -->|是| KFK[✅ Kafka<br/>流处理生态最强]
+    Q4a -->|否| KFK2[✅ Kafka<br/>吞吐最优]
+    
+    Q4b -->|是| RMQ3[✅ RocketMQ<br/>功能+性能均衡]
+    Q4b -->|否| KFK3[Kafka 或 RocketMQ<br/>均可]
+    
+    Q5 -->|小 <万TPS| Q5a{需要AMQP协议?}
+    Q5 -->|中大 >万TPS| Q5b{国内业务场景?}
+    
+    Q5a -->|是| RBT[✅ RabbitMQ<br/>AMQP原生+μs级延迟]
+    Q5a -->|否| RBT2[RabbitMQ 或 RocketMQ<br/>均可]
+    
+    Q5b -->|是| RMQ4[✅ RocketMQ<br/>国内生态最完善]
+    Q5b -->|否| RMQ4b[RocketMQ 或 Kafka<br/>均可]
+    
+    Q6 -->|有BookKeeper经验| Q6a{数据量超PB级?}
+    Q6 -->|无BookKeeper经验| RMQ5[✅ RocketMQ 5.x<br/>云原生+存算分离on S3]
+    
+    Q6a -->|是| PSR[考虑 Pulsar<br/>存算分离+分层存储]
+    Q6a -->|否| RMQ5b[✅ RocketMQ 5.x<br/>运维更简单]
+    
+    PSR --> PSR_check{评估运维成本:<br/>ZK+BookKeeper+Broker<br/>三套组件可维护?}
+    PSR_check -->|是| PSR_final[✅ Pulsar<br/>存算分离架构]
+    PSR_check -->|否| RMQ5c[✅ RocketMQ 5.x<br/>降低运维复杂度]
+    
+    style RMQ1 fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ2 fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ3 fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ4 fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ4b fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ5 fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ5b fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ5c fill:#ff9900,color:#fff,stroke:#cc7700
+    style RMQ6 fill:#ff9900,color:#fff,stroke:#cc7700
+    style KFK fill:#1a73e8,color:#fff,stroke:#1557b0
+    style KFK2 fill:#1a73e8,color:#fff,stroke:#1557b0
+    style KFK3 fill:#1a73e8,color:#fff,stroke:#1557b0
+    style KFK_DQ fill:#1a73e8,color:#fff,stroke:#1557b0
+    style RBT fill:#ff6b6b,color:#fff,stroke:#cc4444
+    style RBT2 fill:#ff6b6b,color:#fff,stroke:#cc4444
+    style PSR fill:#6b73ff,color:#fff,stroke:#4a54cc
+    style PSR_final fill:#6b73ff,color:#fff,stroke:#4a54cc
+    style Start fill:#2ecc71,color:#fff,stroke:#27ae60

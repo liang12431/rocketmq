@@ -1,0 +1,38 @@
+sequenceDiagram
+    autonumber
+
+    box rgb(230,245,255) 同步发送 Sync — 阻塞等待 ACK
+    participant P1 as Producer
+    participant B1 as Broker
+    end
+
+    P1->>+B1: SendMessage (CommunicationMode=SYNC)
+    Note right of B1: 写入 CommitLog<br/>（同步/异步刷盘）
+    B1-->>-P1: SendResult (SendStatus=SEND_OK)<br/>含 msgId / queueOffset / offsetMsgId
+    Note left of P1: ✅ 阻塞返回<br/>latency ≈ RTT + 刷盘时间
+
+    rect rgb(255,255,230)
+    Note over P1,B1: ── 异步发送 Async — 立即返回，回调通知 ──
+    end
+
+    box rgb(255,245,230) 异步发送 Async
+    participant P2 as Producer
+    participant B2 as Broker
+    end
+
+    P2->>B2: SendMessage (CommunicationMode=ASYNC)
+    Note left of P2: 🚀 立即返回<br/>主线程继续执行
+    B2-->>P2: 回调 SendCallback.onSuccess(SendResult)<br/>（在 Netty I/O 线程中执行）
+    Note left of P2: ⚡ 高吞吐<br/>10万+ msg/s
+
+    rect rgb(255,240,240)
+    Note over P2,B2: ── 单向发送 Oneway — 无响应，最高吞吐 ──
+    end
+
+    box rgb(255,240,240) 单向发送 Oneway
+    participant P3 as Producer
+    participant B3 as Broker
+    end
+
+    P3-)B3: SendMessage (CommunicationMode=ONEWAY)
+    Note left of P3: 🔥 fire-and-forget<br/>没有 SendResult<br/>适合日志/监控埋点

@@ -1,0 +1,35 @@
+graph TD
+    subgraph Producers["生产者集群"]
+        P1[Producer-1]
+        P2[Producer-2]
+    end
+
+    subgraph NameServers["NameServer 集群（无状态，互不通信）"]
+        NS1[NameServer-1<br/>:9876]
+        NS2[NameServer-2<br/>:9877]
+    end
+
+    subgraph BrokerGroup["Broker-a 组（brokerName=broker-a）"]
+        direction TB
+        M["Master<br/>brokerId=0<br/>brokerRole=ASYNC_MASTER<br/>:10911<br/>可读可写"]
+        S1["Slave-1<br/>brokerId=1<br/>brokerRole=SLAVE<br/>:10921<br/>只读"]
+        S2["Slave-2<br/>brokerId=2<br/>brokerRole=SLAVE<br/>:10931<br/>只读（可选）"]
+        M -->|"同步/异步 CommitLog 数据<br/>HAClient 拉取"| S1
+        M -->|"同步/异步 CommitLog 数据<br/>HAClient 拉取"| S2
+    end
+
+    subgraph Consumers["消费者集群"]
+        C1[Consumer-1]
+        C2[Consumer-2]
+    end
+
+    P1 & P2 -->|"路由查询"| NS1 & NS2
+    P1 & P2 -->|"写入消息"| M
+    M & NS1 & NS2 -.->|"Slave 可承接消费者读"| S1 & S2
+    C1 & C2 -->|"路由查询"| NS1 & NS2
+    C1 & C2 -->|"优先从 Slave 消费（slaveReadEnable=true）"| S1
+
+    style M fill:#ff8a65,stroke:#bf360c
+    style S1 fill:#ffcc80,stroke:#e65100
+    style S2 fill:#ffcc80,stroke:#e65100
+    style NameServers fill:#e3f2fd,stroke:#1565c0

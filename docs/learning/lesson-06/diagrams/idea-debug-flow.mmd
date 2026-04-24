@@ -1,0 +1,47 @@
+flowchart TD
+    A([开始]) --> B[git clone apache/rocketmq]
+    B --> C["mvn clean install -DskipTests -pl namesrv,broker,store,remoting,common,client,filter,acl,srvutil,logging"]
+    C --> D{构建成功?}
+    D -- 否 --> C1[检查 JDK 版本 ≥ 8\n检查 Maven 版本 ≥ 3.6\n检查网络/Maven 仓库]
+    C1 --> C
+    D -- 是 --> E[创建 conf/broker.conf]
+
+    E --> F["写入基础配置:\nbrokerName=broker-a\nbrokerIP1=127.0.0.1\nautoCreateTopicEnable=true"]
+
+    F --> G["IDEA: Edit Configurations\n→ Add Application\n→ Name: NamesrvStartup"]
+
+    G --> H["配置 NamesrvStartup:\nMain class: org.apache.rocketmq.namesrv.NamesrvStartup\nVM options: -Drocketmq.home.dir=PROJECT_ROOT\n  -Xmx512m -Xms256m -Xss256k\nEnv: ROCKETMQ_HOME=PROJECT_ROOT"]
+
+    H --> I["IDEA: Edit Configurations\n→ Add Application\n→ Name: BrokerStartup"]
+
+    I --> J["配置 BrokerStartup:\nMain class: org.apache.rocketmq.broker.BrokerStartup\nVM options: -Drocketmq.home.dir=PROJECT_ROOT\n  -Xmx1g -Xms512m\nProgram args: -n localhost:9876 -c conf/broker.conf\nEnv: ROCKETMQ_HOME=PROJECT_ROOT"]
+
+    J --> K[在 NamesrvController.initialize 打断点]
+    K --> L[以 Debug 模式启动 NamesrvStartup]
+    L --> M{断点命中?}
+    M -- 是 --> N[观察变量: nettyServerConfig.listenPort=9876\n单步执行理解初始化流程]
+    M -- 否 --> M1[检查 ROCKETMQ_HOME 目录是否有 conf/ 和 logs/]
+    M1 --> L
+    N --> O[F9 放行 → NameServer 完全启动]
+
+    O --> P[在 BrokerController.registerBrokerAll 打断点]
+    P --> Q[以 Debug 模式启动 BrokerStartup]
+    Q --> R{断点命中?}
+    R -- 是 --> S["观察 RegisterBrokerRequestHeader:\n- brokerName\n- brokerAddr\n- clusterName\n单步进入看网络请求发送"]
+    R -- 否 --> R1[检查 -n localhost:9876 参数\n检查 NameServer 是否已启动]
+    R1 --> Q
+    S --> T[F9 放行 → Broker 注册完成]
+
+    T --> U[验证环境]
+    U --> V["CLI 验证:\nsh bin/mqadmin clusterList -n localhost:9876"]
+    V --> W{输出 broker-a?}
+    W -- 是 --> X[✅ 环境就绪\n可以开始调试业务逻辑]
+    W -- 否 --> W1[查看 logs/rocketmqlogs/broker.log\n排查注册错误]
+    W1 --> Q
+
+    style A fill:#4CAF50,color:#fff
+    style X fill:#4CAF50,color:#fff
+    style D fill:#FF9800,color:#fff
+    style M fill:#FF9800,color:#fff
+    style R fill:#FF9800,color:#fff
+    style W fill:#FF9800,color:#fff

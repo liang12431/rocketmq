@@ -1,0 +1,47 @@
+sequenceDiagram
+    participant IDEA
+    participant NamesrvStartup
+    participant NamesrvController
+    participant NettyServer
+    participant BrokerStartup
+    participant BrokerController
+    participant RegisterClient
+
+    Note over IDEA,NettyServer: 第一阶段：启动 NameServer
+
+    IDEA->>NamesrvStartup: main(args)
+    NamesrvStartup->>NamesrvController: createNamesrvController(args)
+    Note right of NamesrvController: 加载 NamesrvConfig<br/>加载 NettyServerConfig
+    NamesrvController->>NamesrvController: initialize()
+    Note right of NamesrvController: 加载 KV 配置<br/>初始化 Netty Server<br/>注册请求处理器
+    NamesrvController->>NettyServer: start() → 监听 9876 端口
+    NettyServer-->>NamesrvController: Netty 服务就绪
+    NamesrvController->>NamesrvController: 启动定时任务<br/>每10s扫描不活跃Broker
+    NamesrvController-->>IDEA: NameServer 启动成功
+
+    Note over IDEA,RegisterClient: 第二阶段：启动 Broker
+
+    IDEA->>BrokerStartup: main(args) -n localhost:9876
+    BrokerStartup->>BrokerController: createBrokerController(args)
+    Note right of BrokerController: 解析 -n 参数获取 NameServer 地址<br/>加载 BrokerConfig / MessageStoreConfig
+    BrokerController->>BrokerController: initialize()
+    Note right of BrokerController: 初始化消息存储(DefaultMessageStore)<br/>初始化 Netty Server(10911)<br/>初始化 Netty Server(10909 fast)<br/>初始化各种线程池<br/>注册 RequestProcessor<br/>初始化事务/过滤器/ACL
+    BrokerController->>BrokerController: start()
+    Note right of BrokerController: 启动消息存储服务<br/>启动 Netty 服务<br/>启动 BrokerOuterAPI
+    BrokerController->>RegisterClient: registerBrokerAll(true, false, true)
+    RegisterClient->>NamesrvController: RegisterBroker 请求<br/>(brokerName, brokerAddr, clusterName, haAddr)
+    NamesrvController->>NamesrvController: RouteInfoManager.registerBroker()
+    Note right of NamesrvController: 更新 brokerAddrTable<br/>更新 clusterAddrTable<br/>更新 topicQueueTable
+    NamesrvController-->>RegisterClient: RegisterBrokerResult(masterAddr, haServerAddr)
+    RegisterClient-->>BrokerController: 注册成功
+
+    Note over BrokerController,RegisterClient: 第三阶段：定期心跳保活
+
+    loop 每 30 秒
+        BrokerController->>RegisterClient: registerBrokerAll() 心跳
+        RegisterClient->>NamesrvController: RegisterBroker 请求
+        NamesrvController->>NamesrvController: 更新 brokerLiveTable 时间戳
+        NamesrvController-->>RegisterClient: 注册结果
+    end
+
+    Note over NamesrvController: 每 10s 扫描：<br/>超过 120s 未心跳的 Broker<br/>从路由表中剔除

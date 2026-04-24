@@ -1,0 +1,48 @@
+flowchart TD
+    A([用户代码\nproducer.send / sendAsync / sendOneway]) --> B
+
+    B["DefaultMQProducer.send(msg)\n① 门面 API，校验 msg 不为空，body 不超过 4MB"]
+    B --> C
+
+    C["DefaultMQProducerImpl.sendDefaultImpl(msg, mode, callback, timeout)\n② 状态检查：serviceState == RUNNING\n③ 最外层重试循环（sync 重试 retryTimesWhenSendFailed 次）"]
+    C --> D
+
+    D{"tryToFindTopicPublishInfo(topic)\n本地路由缓存命中？"}
+    D -- "命中 ✅" --> E
+    D -- "未命中 ❌" --> NS
+
+    NS["MQClientInstance.updateTopicRouteInfoFromNameServer()\n向 NameServer 发 GET_ROUTEINFO_BY_TOPIC\n返回 TopicRouteData → 转换为 TopicPublishInfo\n写入 topicPublishInfoTable 缓存（每30s定时刷新）"]
+    NS --> E
+
+    E["selectOneMessageQueue(topicPublishInfo, lastBrokerName)\n默认策略：ThreadLocal index 轮询\n故障规避：sendLatencyFaultEnable=true 时\n跳过最近超时的 Broker"]
+    E --> F
+
+    F["sendKernelImpl(msg, mq, mode, callback, timeout)\n① findBrokerAddressInPublish 获取 Broker IP:Port\n② 压缩消息（body > 4KB 时 ZLIB 压缩）\n③ 构造 SendMessageRequestHeader\n④ 按 mode 分发"]
+
+    F --> G{CommunicationMode}
+
+    G -- SYNC --> H1
+    G -- ASYNC --> H2
+    G -- ONEWAY --> H3
+
+    H1["MQClientAPIImpl.sendMessage(..., SYNC, null)\n↓\nNettyRemotingClient.invokeSync(addr, request, timeoutMs)\n↓\n等待 ResponseFuture.waitResponse(timeout)\n返回 RemotingCommand response"]
+
+    H2["MQClientAPIImpl.sendMessage(..., ASYNC, sendCallback)\n↓\nNettyRemotingClient.invokeAsync(addr, request, timeout, asyncCallback)\n↓\n立即返回；I/O 线程在 asyncCallback 中\n调用 SendCallback.onSuccess / onException"]
+
+    H3["MQClientAPIImpl.sendMessage(..., ONEWAY, null)\n↓\nNettyRemotingClient.invokeOneway(addr, request, timeout)\n↓\n单向写 Channel，不注册 ResponseFuture\n无任何回调"]
+
+    H1 --> I1["processSendResponse()\n解析 response → SendResult\n（msgId, offsetMsgId, queueOffset, sendStatus）\n返回给调用方"]
+
+    H2 --> I2["processSendResponse() 在 I/O 线程\n→ SendCallback.onSuccess(sendResult)\n或 SendCallback.onException(e)"]
+
+    H3 --> I3["❌ 无 SendResult\n无重试\n最高吞吐，允许丢失"]
+
+    I1 --> J([返回 SendResult 给用户])
+    I2 --> J2([回调用户 SendCallback])
+    I3 --> J3([用户感知不到结果])
+
+    style NS fill:#fff3e0,stroke:#ff9800
+    style H1 fill:#e8f5e9,stroke:#4caf50
+    style H2 fill:#e3f2fd,stroke:#2196f3
+    style H3 fill:#fce4ec,stroke:#e91e63
+    style I3 fill:#fce4ec,stroke:#e91e63

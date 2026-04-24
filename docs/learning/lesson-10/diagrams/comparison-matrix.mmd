@@ -1,0 +1,35 @@
+graph TB
+    subgraph Kafka["☁️ Kafka — 适合：流处理 / ETL / 日志收集"]
+        K_storage["📦 存储层\nPartition 文件（每分区独立）\n顺序追加写 → 磁盘吞吐极限\nZero-copy 读（sendfile）"]
+        K_score["📊 五维评分\n吞吐量:    ★★★★★\n延迟:      ★★★\n功能完整性: ★★\n生态成熟度: ★★★★★\n运维复杂度: ★★★"]
+        K_fit["✅ 最佳场景\n• 日志收集 & 归档\n• 实时 ETL 管道\n• Flink/Spark 流处理\n• 超高吞吐 > 百万 TPS\n• 事件溯源（Event Sourcing）"]
+        K_avoid["❌ 避免场景\n• 业务事务消息\n• 定时/延迟消息\n• 消息轨迹需求\n• 复杂路由规则"]
+    end
+
+    subgraph RabbitMQ["🐇 RabbitMQ — 适合：微服务通知 / AMQP 集成"]
+        R_storage["📦 存储层\nMnesia/ETS 内存优先\n持久化写共享 msg_store\n非顺序 IO（按消息 ID 索引）\nFlow Control（内存 40% 触发）"]
+        R_score["📊 五维评分\n吞吐量:    ★★\n延迟:      ★★★★★\n功能完整性: ★★★★\n生态成熟度: ★★★★\n运维复杂度: ★★★★"]
+        R_fit["✅ 最佳场景\n• 微服务 RPC 异步解耦\n• AMQP 协议集成\n• 复杂路由规则\n• 低延迟通知（μs 级）\n• 消息量 < 万 TPS"]
+        R_avoid["❌ 避免场景\n• 超高吞吐场景\n• 大量消息积压\n• 需要消息轨迹\n• 需要消息回溯"]
+    end
+
+    subgraph RocketMQ["🚀 RocketMQ — 适合：电商 / 金融 / 业务消息"]
+        RM_storage["📦 存储层\nCommitLog（所有 Topic 混写，顺序追加）\nConsumeQueue（20字节索引，按 Topic-Queue）\nIndexFile（按 MessageKey 随机查询）\n三文件协作，兼顾写吞吐 + 读功能"]
+        RM_score["📊 五维评分\n吞吐量:    ★★★★\n延迟:      ★★★★\n功能完整性: ★★★★★\n生态成熟度: ★★★★\n运维复杂度: ★★★★"]
+        RM_fit["✅ 最佳场景\n• 电商订单消息\n• 金融事务消息\n• 定时/延迟消息\n• 消息轨迹追踪\n• 顺序消息 + 死信队列\n• 国内大多数业务场景"]
+        RM_avoid["❌ 避免场景\n• 超高吞吐流处理（用 Kafka）\n• AMQP 协议强依赖（用 RabbitMQ）"]
+    end
+
+    subgraph Pulsar["🌟 Pulsar — 适合：云原生新建 / 存算分离场景"]
+        P_storage["📦 存储层\nBroker（无状态，纯计算层）\nBookKeeper Bookie（有状态，存储层）\nLedger 分片 + Quorum 写（W/A 模型）\nZooKeeper（元数据协调）\n分层存储：冷数据自动卸载 S3/GCS"]
+        P_score["📊 五维评分\n吞吐量:    ★★★★\n延迟:      ★★★★\n功能完整性: ★★★★\n生态成熟度: ★★★\n运维复杂度: ★★"]
+        P_fit["✅ 最佳场景\n• 云原生新建基础设施\n• 数据量 PB 级（分层存储价值大）\n• 要求 Broker 弹性扩缩容\n• 团队有 BookKeeper 经验\n• 多协议支持（AMQP/MQTT/Kafka）"]
+        P_avoid["❌ 避免场景\n• 现有 MQ 迁移（成本太高）\n• 无 BookKeeper 运维经验\n• 国内场景（生态弱，商业支持少）\n• 中小团队（运维三套组件压力大）"]
+    end
+
+    subgraph Legend["📖 图例说明"]
+        L1["★★★★★ = 最强  ★ = 最弱"]
+        L2["运维复杂度：越高 = 越难运维（逆向指标）"]
+        L3["评分基于：通用业务场景，非极限 Benchmark"]
+    end
+```

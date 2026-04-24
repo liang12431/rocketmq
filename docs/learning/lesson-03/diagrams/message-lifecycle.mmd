@@ -1,0 +1,89 @@
+sequenceDiagram
+    participant App as 业务代码
+    participant P as Producer SDK
+    participant NS as NameServer
+    participant BM as Broker Master
+    participant CL as CommitLog<br/>(顺序追加文件)
+    participant RS as ReputMessageService<br/>(异步分发线程)
+    participant CQ as ConsumeQueue<br/>(每条20字节索引)
+    participant IF as IndexFile<br/>(Key哈希索引)
+    participant BS as Broker Slave<br/>(HA副本)
+    participant C as Consumer SDK
+    participant CB as 业务消费回调
+
+    rect rgb(227, 242, 253)
+        Note over App,P: ① 消息诞生 — Producer 侧
+        App->>P: new Message(topic, tag, key, body)
+        P->>P: 检查本地路由缓存（30s TTL）
+        alt 缓存未过期
+            P->>P: 使用本地缓存的 TopicRouteData
+        else 缓存过期或首次
+            P->>NS: GET_ROUTEINFO_BY_TOPIC (RequestCode=105)
+            NS-->>P: TopicRouteData {brokerDatas, queueDatas}
+            P->>P: 更新本地路由缓存
+        end
+        P->>P: MQFaultStrategy.selectOneMessageQueue()<br/>轮询选 Queue，规避故障 Broker
+    end
+
+    rect rgb(252, 228, 236)
+        Note over P,BS: ② 消息传输与落盘 — Broker 侧
+        P->>BM: SEND_MESSAGE_V2 (RequestCode=310)<br/>{topic, queueId, body, tag, key, ...}
+        BM->>BM: acquirePutLock()<br/>自旋锁保证串行写
+        BM->>CL: appendMessage(MessageExtBrokerInner)<br/>写入 MappedFile（OS Page Cache）
+        Note right of CL: 物理偏移量 commitLogOffset 确定
+        alt SYNC_FLUSH（同步刷盘）
+            CL->>CL: force() — 强制刷到磁盘
+            CL-->>BM: FLUSH_OK
+        else ASYNC_FLUSH（异步刷盘，默认）
+            CL-->>BM: 写入 PageCache 即返回
+            Note right of CL: 后台 FlushRealTimeService<br/>定时 500ms 刷一次盘
+        end
+        alt SYNC_MASTER（同步复制）
+            BM->>BS: HAService 同步传输 CommitLog 数据
+            BS-->>BM: ACK（Slave 已写入）
+        else ASYNC_MASTER（异步复制）
+            BM-->>P: SEND_OK（不等 Slave 确认）
+            BM-)BS: 异步传输（可能短暂落后）
+        end
+        BM-->>P: SendResult {SEND_OK, msgId, queueOffset}
+        P-->>App: SendResult
+    end
+
+    rect rgb(232, 245, 233)
+        Note over CL,IF: ③ 索引构建 — 异步后台（不阻塞发送）
+        CL-)RS: notifyMessageArriving()
+        RS->>CQ: 追加20字节条目:<br/>[commitLogOffset(8B)][msgSize(4B)][tagHashCode(8B)]
+        Note right of CQ: ConsumeQueue Offset = 条目序号<br/>物理位置 = offset * 20
+        RS->>IF: buildIndex(key, msgId, commitLogOffset)<br/>哈希(key) → 槽位 → 链式条目
+        Note right of IF: 支持 queryMsgByKey() 按业务Key查消息
+    end
+
+    rect rgb(243, 229, 245)
+        Note over C,CB: ④ 消息消费 — Consumer 侧
+        C->>C: RebalanceImpl 计算分配到的 Queue 列表
+        C->>BM: PULL_MESSAGE (RequestCode=11)<br/>{topic, queueId, offset, maxNums, tagCode}
+        BM->>CQ: 从 offset 开始扫描，TagHashCode 过滤
+        Note right of CQ: Broker 侧粗筛：快但可能哈希碰撞
+        CQ-->>BM: 匹配的 {commitLogOffset, msgSize} 列表
+        BM->>CL: 按 commitLogOffset 读取消息体（随机读）
+        BM-->>C: MessageList（可能含哈希碰撞消息）
+        C->>C: 客户端精确 Tag 字符串匹配<br/>消除哈希碰撞误匹配
+        C->>CB: consumeMessage(List<MessageExt>)
+        alt 消费成功
+            CB-->>C: CONSUME_SUCCESS
+            C->>BM: UPDATE_CONSUMER_OFFSET<br/>{group, topic, queueId, newOffset}
+            BM->>BM: ConsumerOffsetManager.commitOffset()<br/>写入 consumerOffset.json
+        else 消费失败
+            CB-->>C: RECONSUME_LATER
+            C->>BM: 发回 %RETRY%{GroupName} Topic<br/>延时重试（10s/30s/1m/...）
+            Note over BM: 重试次数记录在 reconsumeTimes 字段<br/>超过16次 → %DLQ%{GroupName}
+        end
+    end
+
+    rect rgb(255, 243, 224)
+        Note over BM: ⑤ 消息过期清理 — 生命终结
+        BM->>BM: CleanCommitLogService 定时扫描<br/>默认保留 72 小时（fileReservedTime）
+        BM->>CL: 删除过期的 MappedFile（整 1GB 文件删除）
+        BM->>CQ: 对应 ConsumeQueue 条目自动失效
+        Note right of BM: 消息一生结束<br/>已消费的 Offset 记录继续保留
+    end

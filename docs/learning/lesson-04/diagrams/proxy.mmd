@@ -1,0 +1,45 @@
+graph TD
+    subgraph ExternalClients["外部客户端（多语言、多协议）"]
+        direction LR
+        JavaClient["Java Client<br/>Remoting 协议<br/>:8080"]
+        GoClient["Go/Python/Node Client<br/>gRPC 协议<br/>:8081"]
+        MQTTClient["IoT 设备<br/>MQTT 协议（规划）"]
+    end
+
+    subgraph ProxyLayer["Proxy 层（无状态，可水平扩展）"]
+        direction TB
+        PX1["Proxy-1<br/>RemotingServer + gRPC Server<br/>协议转换 + 事务消息代理<br/>+ PopCK 管理"]
+        PX2["Proxy-2<br/>RemotingServer + gRPC Server"]
+        LB["负载均衡器<br/>（Nginx / SLB）"]
+        LB --> PX1 & PX2
+    end
+
+    subgraph BrokerCluster["Broker 集群（Controller 模式）"]
+        subgraph GroupA["Broker-a"]
+            BA_M["Master-a<br/>:10911"]
+            BA_S["Slave-a<br/>:10921"]
+        end
+        subgraph GroupB["Broker-b"]
+            BB_M["Master-b<br/>:10912"]
+            BB_S["Slave-b<br/>:10922"]
+        end
+        BA_M -->|HA 同步| BA_S
+        BB_M -->|HA 同步| BB_S
+    end
+
+    subgraph ControllerNS["Controller + NameServer"]
+        CT["Controller 集群"]
+        NS["NameServer 集群"]
+    end
+
+    JavaClient & GoClient & MQTTClient --> LB
+    PX1 & PX2 -->|"内部 Remoting 协议<br/>转发 Send/Pop/Ack 等"| BA_M & BB_M
+    PX1 & PX2 -->|"路由查询"| NS
+    BA_M & BB_M -->|"路由注册 + 主从管理"| CT & NS
+
+    note2["💡 Proxy 模式解耦了协议与存储<br/>客户端无需感知 Broker 拓扑变化<br/>POP 消费模型在 Proxy 层管理 CheckPoint"]
+    style note2 fill:#e8f5e9,stroke:#2e7d32
+
+    style PX1 fill:#1976d2,stroke:#0d47a1,color:#fff
+    style PX2 fill:#1976d2,stroke:#0d47a1,color:#fff
+    style LB fill:#546e7a,stroke:#263238,color:#fff

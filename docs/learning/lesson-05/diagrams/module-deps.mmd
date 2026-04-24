@@ -1,0 +1,94 @@
+graph TD
+    %% 图例说明：实线=编译依赖，虚线=运行时可选依赖
+    %% 颜色分区：橙=核心存储，蓝=网络层，绿=客户端/工具，紫=5.x新模块，灰=工程辅助
+
+    subgraph Foundation["基础层（被几乎所有模块依赖）"]
+        COMMON["📦 common\n消息定义 / 配置 / 工具类\n被所有上层模块依赖"]
+        REMOTING["📡 remoting\nNetty 网络通信\nRequestCode + Processor 框架"]
+        LOGGING["📝 logging\nSLF4J 适配\n统一日志门面"]
+        SRVUTIL["🔧 srvutil\n命令行参数解析\nServiceThread 基类"]
+    end
+
+    subgraph CoreServices["核心服务层"]
+        NAMESRV["🗺 namesrv\n路由注册中心\n无状态，内存存储路由表"]
+        STORE["💾 store\nCommitLog / ConsumeQueue\nIndexFile / MappedFile"]
+        FILTER["🔍 filter\nSQL92 表达式编译\nBloomFilter 订阅优化"]
+        BROKER["⚙️ broker\nBroker 核心\nMessageStore + Processor\n+ RebalanceService"]
+    end
+
+    subgraph Auth["安全层"]
+        ACL["🔐 acl\naclv1 访问控制\nPlainPermissionManager"]
+        AUTH["🛡 auth\nRBAC 鉴权（5.x）\nUserManager / PolicyManager"]
+    end
+
+    subgraph NewModules["5.x 新模块"]
+        PROXY["🌐 proxy\ngRPC + Remoting 双协议代理\nPopCK 管理"]
+        TIEREDSTORE["🗄 tieredstore\n冷热分层到 OSS/S3\nTieredMessageStore"]
+        CONTROLLER["🎛 controller\n自动主从选举\nSyncStateSet 状态机"]
+        CONTAINER["📦 container\n多 Broker 容器\nBrokerContainer"]
+    end
+
+    subgraph ClientTools["客户端与工具层"]
+        CLIENT["👤 client\nProducer / Consumer SDK\nMQClientInstance"]
+        TOOLS["🛠 tools\nmqadmin 命令行\nAdminAPI 实现"]
+        EXAMPLE["📖 example\n官方示例代码\n新手入门参考"]
+        OPENMSG["🔌 openmessaging\nOpenMessaging 标准适配"]
+    end
+
+    subgraph BuildInfra["构建与基础设施"]
+        DIST["📦 distribution\n打包发布\nbinary 包结构"]
+        TEST["🧪 test\n集成测试\nEmbeddedBroker"]
+        DEV["👷 dev\n开发工具脚本\ncheckstyle 配置"]
+        STYLE["✍️ style\nCheckstyle 规则"]
+        BAZEL["⚡ bazel\nBazel 构建支持"]
+        DOCS["📚 docs\n文档目录"]
+    end
+
+    %% 基础层内部依赖
+    COMMON --> LOGGING
+    REMOTING --> COMMON
+    SRVUTIL --> COMMON
+
+    %% 核心服务依赖基础层
+    NAMESRV --> REMOTING
+    NAMESRV --> SRVUTIL
+    BROKER --> REMOTING
+    BROKER --> SRVUTIL
+    STORE --> COMMON
+    FILTER --> COMMON
+    BROKER --> STORE
+    BROKER --> FILTER
+    BROKER --> ACL
+    BROKER --> AUTH
+
+    %% 5.x 新模块依赖
+    PROXY --> REMOTING
+    PROXY --> BROKER
+    PROXY --> AUTH
+    PROXY --> ACL
+    CONTROLLER --> REMOTING
+    CONTROLLER --> COMMON
+    TIEREDSTORE --> STORE
+    TIEREDSTORE --> COMMON
+    CONTAINER --> BROKER
+
+    %% 客户端工具依赖
+    CLIENT --> REMOTING
+    TOOLS --> CLIENT
+    TOOLS --> REMOTING
+    EXAMPLE --> CLIENT
+    OPENMSG --> CLIENT
+
+    %% 测试依赖
+    TEST --> BROKER
+    TEST --> CLIENT
+
+    %% 样式
+    style COMMON fill:#ff8f00,stroke:#e65100,color:#fff
+    style REMOTING fill:#1565c0,stroke:#0d47a1,color:#fff
+    style BROKER fill:#c62828,stroke:#b71c1c,color:#fff
+    style STORE fill:#e65100,stroke:#bf360c,color:#fff
+    style PROXY fill:#6a1b9a,stroke:#4a148c,color:#fff
+    style CONTROLLER fill:#4527a0,stroke:#311b92,color:#fff
+    style NAMESRV fill:#1b5e20,stroke:#388e3c,color:#fff
+    style AUTH fill:#880e4f,stroke:#6a1b9a,color:#fff

@@ -1,0 +1,7 @@
+flowchart LR
+    P[Producer] -->|1.send| B[Broker]
+    B -->|2.persist| Disk[(CommitLog)]
+    NS[NameServer] <-.route.-> P
+    NS <-.register.-> B
+    NS <-.route.-> C
+    B -->|3.deliver| C[Consumer]

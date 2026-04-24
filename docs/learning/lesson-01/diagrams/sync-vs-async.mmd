@@ -1,0 +1,13 @@
+flowchart LR
+    subgraph 同步调用[同步调用 - 强耦合]
+        A1[下单服务] -->|HTTP| B1[库存服务]
+        A1 -->|HTTP| C1[积分服务]
+        A1 -->|HTTP| D1[短信服务]
+    end
+
+    subgraph 异步解耦[引入 MQ - 弱耦合]
+        A2[下单服务] -->|send| MQ[(RocketMQ Broker)]
+        MQ -->|subscribe| B2[库存服务]
+        MQ -->|subscribe| C2[积分服务]
+        MQ -->|subscribe| D2[短信服务]
+    end

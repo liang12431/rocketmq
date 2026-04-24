@@ -1,0 +1,86 @@
+flowchart TB
+    subgraph Client["客户端层"]
+        direction LR
+        P["🟢 Producer\nDefaultMQProducer\nDefaultMQProducerImpl"]
+        C["🔵 Consumer\nDefaultMQPushConsumer\nDefaultMQPullConsumer"]
+    end
+
+    subgraph ProxyLayer["Proxy 层（RocketMQ 5.x 新增）"]
+        PX1["Proxy-1\ngRPC :8081\nRemoting :8080"]
+        PX2["Proxy-2\ngRPC :8081\nRemoting :8080"]
+        note_px["无状态，横向扩展\n协议转换 + 限流 + ACL"]
+    end
+
+    subgraph NSCluster["NameServer 集群（各节点独立，互不同步）"]
+        NS1["NameServer-1\n:9876\nRouteInfoManager"]
+        NS2["NameServer-2\n:9876\nRouteInfoManager"]
+        NS3["NameServer-3\n:9876\nRouteInfoManager"]
+    end
+
+    subgraph BrokerCluster["Broker 集群"]
+        subgraph BG1["Broker Group A"]
+            direction TB
+            BM1["Broker-A Master\n:10911 (Remoting)\n:10909 (HA)\nCommitLog + ConsumeQueue"]
+            BS1["Broker-A Slave-1"]
+            BS2["Broker-A Slave-2（只读）"]
+        end
+        subgraph BG2["Broker Group B"]
+            direction TB
+            BM2["Broker-B Master\n:10911"]
+            BS3["Broker-B Slave-1"]
+        end
+    end
+
+    subgraph Storage["存储层（Broker内部）"]
+        CL[("CommitLog\n物理文件 1GB/个\n顺序追加所有消息")]
+        CQ[("ConsumeQueue\n按Topic/QueueId分文件\n每条20字节索引")]
+        IF[("IndexFile\n按MsgKey哈希查询\n时间范围查询")]
+    end
+
+    subgraph Controller["Controller（5.x 选主组件）"]
+        CT["Controller\n（可内嵌NameServer）\n基于Raft的选主决策"]
+    end
+
+    %% Broker 向所有 NameServer 注册心跳
+    BM1 -->|"① 心跳注册 30s\nBROKER_REGISTER_CODE"| NS1
+    BM1 -->|"① 心跳注册"| NS2
+    BM1 -->|"① 心跳注册"| NS3
+    BM2 -->|"① 心跳注册"| NS1
+    BM2 -->|"① 心跳注册"| NS2
+
+    %% 客户端拉路由
+    P -->|"② 拉路由 30s\nGET_ROUTEINFO_BY_TOPIC"| NS1
+    C -->|"② 拉路由 30s"| NS2
+
+    %% 通过 Proxy 发送
+    P -->|"③ 发消息\ngRPC/Remoting"| PX1
+    PX1 -->|"④ 转发\nSEND_MESSAGE_V2"| BM1
+    PX2 -->|"④ 转发"| BM2
+
+    %% 消费通过 Proxy
+    C -->|"⑤ 拉取/POP消息"| PX2
+    PX2 -->|"⑥ 转发\nPULL_MESSAGE/POP_MESSAGE"| BM1
+
+    %% 直连模式（老SDK）
+    P -.->|"直连 Remoting\n（不经Proxy）"| BM2
+
+    %% 主从 HA 同步
+    BM1 ==>|"⑦ HA同步\nHAService"| BS1
+    BM1 ==>|"⑦ HA同步"| BS2
+    BM2 ==>|"⑦ HA同步"| BS3
+
+    %% Controller 选主
+    BM1 <-->|"⑧ 选主协商\nController模式"| CT
+    BM2 <-->|"⑧ 选主协商"| CT
+
+    %% Broker 内部存储
+    BM1 --> CL
+    CL -->|"异步分发\nReputMessageService"| CQ
+    CQ -->|"同步构建"| IF
+
+    style Client fill:#e3f2fd,stroke:#1976D2
+    style ProxyLayer fill:#fff9c4,stroke:#F9A825
+    style NSCluster fill:#e8f5e9,stroke:#388E3C
+    style BrokerCluster fill:#fce4ec,stroke:#C62828
+    style Storage fill:#f3e5f5,stroke:#7B1FA2
+    style Controller fill:#fff3e0,stroke:#E65100

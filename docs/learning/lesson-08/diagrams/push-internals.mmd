@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant App as 应用线程
+    participant PS as PullMessageService
+    participant B as Broker
+    participant HT as HoldRequestThread
+
+    App->>PS: 启动
+    loop 持续拉取
+        PS->>B: pullMessage(offset, maxNum=32)
+        alt 有消息
+            B-->>PS: 返回消息列表
+            PS->>PS: 放入ProcessQueue
+            PS->>App: 提交到线程池消费
+            PS->>PS: 构造下一个PullRequest
+        else 无消息(长轮询挂起)
+            B->>HT: 挂起请求 holdTime=15s
+            HT-->>PS: 超时/新消息到达 返回空/消息
+        end
+    end

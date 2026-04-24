@@ -1,0 +1,40 @@
+graph TD
+    subgraph ControllerCluster["Controller 集群（独立部署 或 内嵌 NameServer）"]
+        direction LR
+        CT1["Controller-1<br/>Raft Leader<br/>维护 SyncStateSet<br/>:9878"]
+        CT2["Controller-2<br/>Raft Follower<br/>:9879"]
+        CT3["Controller-3<br/>Raft Follower<br/>:9880"]
+        CT1 <-->|"Raft 共识"| CT2
+        CT1 <-->|"Raft 共识"| CT3
+    end
+
+    subgraph NameServers["NameServer 集群"]
+        NS1[NameServer-1]
+        NS2[NameServer-2]
+    end
+
+    subgraph BrokerGroupA["Broker-a 组（enableControllerMode=true）"]
+        direction TB
+        MA["Master-a<br/>brokerId=0（动态选举）<br/>:10911"]
+        SA1["Slave-a-1<br/>brokerId=动态分配<br/>:10921"]
+        SA2["Slave-a-2<br/>brokerId=动态分配<br/>:10931"]
+        MA -->|"HA 数据同步<br/>HAClient"| SA1
+        MA -->|"HA 数据同步<br/>HAClient"| SA2
+    end
+
+    subgraph Clients["客户端"]
+        P[Producer]
+        C[Consumer]
+    end
+
+    MA & SA1 & SA2 -->|"① 注册/心跳<br/>上报 SyncStateSet"| CT1
+    CT1 -->|"② 选主决策<br/>发送 ElectMaster 命令"| MA
+    MA & SA1 & SA2 -->|"③ 路由注册"| NS1 & NS2
+    P -->|"发消息"| MA
+    C -->|"消费"| MA & SA1
+
+    note["⚡ 关键：Master 宕机后<br/>Controller 在 SyncStateSet 中<br/>选出新 Master，无需人工干预"]
+    style note fill:#fff9c4,stroke:#f9a825
+
+    style CT1 fill:#7b1fa2,stroke:#4a148c,color:#fff
+    style MA fill:#e53935,stroke:#b71c1c,color:#fff

@@ -1,0 +1,83 @@
+flowchart LR
+    subgraph NS["NameServer\nnamesrv/"]
+        NS1["NamesrvController\n生命周期管理"]
+        NS2["RouteInfoManager\n路由表（ReadWriteLock）"]
+        NS3["topicQueueTable\nMap&lt;Topic, QueueData&gt;"]
+        NS4["brokerAddrTable\nMap&lt;BrokerName, BrokerData&gt;"]
+        NS5["brokerLiveTable\n心跳存活检测"]
+        NS1 --> NS2
+        NS2 --> NS3
+        NS2 --> NS4
+        NS2 --> NS5
+    end
+
+    subgraph BK["Broker\nbroker/ + store/"]
+        BK1["BrokerController\n总指挥"]
+        BK2["NettyRemotingServer\n网络接入层"]
+        BK3["SendMessageProcessor\n处理 SEND_MESSAGE"]
+        BK4["PullMessageProcessor\n处理 PULL/POP"]
+        BK5["DefaultMessageStore\n存储引擎"]
+        BK6["CommitLog\n物理追加写"]
+        BK7["ConsumeQueue\n逻辑索引（20B/条）"]
+        BK8["IndexFile\nKey哈希索引"]
+        BK9["HAService\n主从数据同步"]
+        BK10["ConsumerOffsetManager\nOffset持久化"]
+        BK1 --> BK2
+        BK2 --> BK3
+        BK2 --> BK4
+        BK3 --> BK5
+        BK4 --> BK5
+        BK5 --> BK6
+        BK6 -->|ReputService异步| BK7
+        BK7 --> BK8
+        BK1 --> BK9
+        BK1 --> BK10
+    end
+
+    subgraph PR["Producer\nclient/impl/producer/"]
+        PR1["DefaultMQProducerImpl\n发送主逻辑"]
+        PR2["TopicPublishInfo\n本地路由缓存(30s)"]
+        PR3["MQFaultStrategy\n故障规避选队列"]
+        PR4["NettyRemotingClient\nTCP长连接池"]
+        PR1 --> PR2
+        PR1 --> PR3
+        PR1 --> PR4
+    end
+
+    subgraph CS["Consumer\nclient/impl/consumer/"]
+        CS1["DefaultMQPushConsumerImpl\nPush模式（长轮询）"]
+        CS2["PullMessageService\n拉取线程"]
+        CS3["RebalanceImpl\nQueue分配算法"]
+        CS4["ConsumeMessageService\n并发/顺序消费线程池"]
+        CS5["RemoteBrokerOffsetStore\nOffset提交"]
+        CS1 --> CS2
+        CS1 --> CS3
+        CS2 --> CS4
+        CS4 --> CS5
+    end
+
+    subgraph PX["Proxy\nproxy/"]
+        PX1["ProxyStartup\n启动入口"]
+        PX2["GrpcServer\ngRPC协议层"]
+        PX3["RemotingServer\nRemoting协议层"]
+        PX4["ProxyRelayService\n转发到Broker"]
+        PX1 --> PX2
+        PX1 --> PX3
+        PX2 --> PX4
+        PX3 --> PX4
+    end
+
+    %% 模块间交互
+    PR4 -->|"SEND_MESSAGE_V2"| BK2
+    PR1 -->|"GET_ROUTEINFO"| NS2
+    CS2 -->|"PULL_MESSAGE"| BK2
+    BK1 -->|"BROKER_REGISTER"| NS2
+    PX4 -->|"转发请求"| BK2
+    PR4 -->|"gRPC"| PX2
+    CS2 -->|"gRPC"| PX2
+
+    style NS fill:#e8f5e9,stroke:#2E7D32
+    style BK fill:#fce4ec,stroke:#B71C1C
+    style PR fill:#e3f2fd,stroke:#0D47A1
+    style CS fill:#e8eaf6,stroke:#283593
+    style PX fill:#fff9c4,stroke:#F57F17

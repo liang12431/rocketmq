@@ -1,0 +1,50 @@
+graph LR
+    subgraph Phase1["第一阶段：消息流骨架（1~2天）"]
+        S1["① common\n消息类 + 配置类\n从 MessageExt 开始"]
+        S2["② remoting\nRemotingCommand\n+ NettyRemotingServer"]
+        S3["③ namesrv\nRouteInfoManager\n路由表核心数据结构"]
+        S4["④ store\nCommitLog.putMessage()\n→ MappedFile → OS PageCache"]
+        S5["⑤ broker\nSendMessageProcessor\n→ MessageStore → HAService"]
+        S6["⑥ client\nDefaultMQProducer.send()\n→ MQClientInstance\n→ TopicPublishInfo"]
+        S1 --> S2 --> S3 --> S4 --> S5 --> S6
+    end
+
+    subgraph Phase2["第二阶段：消费链路（2~3天）"]
+        C1["⑦ broker\nPullMessageProcessor\n+ RebalanceService"]
+        C2["⑧ client\nDefaultMQPushConsumer\n+ ConsumeMessageService"]
+        C3["⑨ filter\nConsumerFilterManager\n+ ExpressionMessageFilter"]
+        C4["⑩ store\nConsumeQueue\n+ IndexFile 索引查询"]
+        C1 --> C2 --> C3 --> C4
+    end
+
+    subgraph Phase3["第三阶段：高可用（2天）"]
+        H1["⑪ store/ha\nHAService\n主从同步心跳"]
+        H2["⑫ controller\nControllerManager\n+ SyncStateSet 选主"]
+        H3["⑬ store/dledger\nDLedgerCommitLog\nRaft 写入路径"]
+        H1 --> H2 --> H3
+    end
+
+    subgraph Phase4["第四阶段：5.x 新特性（2天）"]
+        N1["⑭ proxy\nGrpcMessagingActivity\n+ PopMessageActivity"]
+        N2["⑮ auth\nAuthenticationMetadataManager\n+ PolicyManager"]
+        N3["⑯ tieredstore\nTieredMessageStore\n分层存储接入点"]
+        N1 --> N2 --> N3
+    end
+
+    subgraph Phase5["第五阶段：运维工具（1天）"]
+        T1["⑰ tools\nmqadmin 命令实现\n→ DefaultMQAdminExt"]
+        T2["⑱ acl\nPlainPermissionManager\n+ PlainPermissionLoader"]
+        T1 --> T2
+    end
+
+    S6 --> C1
+    C4 --> H1
+    H3 --> N1
+    N2 --> T1
+
+    style S1 fill:#ff8f00,color:#fff
+    style S4 fill:#e65100,color:#fff
+    style S5 fill:#c62828,color:#fff
+    style C1 fill:#1565c0,color:#fff
+    style H2 fill:#4527a0,color:#fff
+    style N1 fill:#6a1b9a,color:#fff

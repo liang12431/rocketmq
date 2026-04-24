@@ -1,0 +1,40 @@
+graph TD
+    subgraph NameServers["NameServer 集群"]
+        NS1[NameServer-1]
+        NS2[NameServer-2]
+        NS3[NameServer-3]
+    end
+
+    subgraph DLedgerGroup["DLedger Broker 组（brokerName=RaftNode00，enableDLegerCommitLog=true）"]
+        direction LR
+        subgraph Node0["节点-0（当前 Leader）"]
+            B0[Broker-0<br/>DLedgerServer<br/>Raft Leader<br/>:10911]
+            DL0[DLedgerCommitLog<br/>DLedger entry 文件]
+        end
+        subgraph Node1["节点-1（Follower）"]
+            B1[Broker-1<br/>DLedgerServer<br/>Raft Follower<br/>:10921]
+            DL1[DLedgerCommitLog<br/>DLedger entry 文件]
+        end
+        subgraph Node2["节点-2（Follower）"]
+            B2[Broker-2<br/>DLedgerServer<br/>Raft Follower<br/>:10931]
+            DL2[DLedgerCommitLog<br/>DLedger entry 文件]
+        end
+
+        B0 -->|"AppendEntries RPC<br/>Quorum=2/3 确认后提交"| B1
+        B0 -->|"AppendEntries RPC<br/>Quorum=2/3 确认后提交"| B2
+        B1 & B2 -.->|"Leader 选举（Term+Vote）<br/>若 Leader 宕机 5s 触发"| B0
+    end
+
+    subgraph Clients["客户端"]
+        P[Producer]
+        C[Consumer]
+    end
+
+    P -->|"写入（只允许写 Leader）"| B0
+    C -->|"消费（可从任意节点读）"| B0
+    B0 & B1 & B2 -->|"注册路由"| NS1 & NS2 & NS3
+
+    style B0 fill:#ef5350,stroke:#b71c1c,color:#fff
+    style B1 fill:#42a5f5,stroke:#0d47a1,color:#fff
+    style B2 fill:#42a5f5,stroke:#0d47a1,color:#fff
+    style DLedgerGroup fill:#fff8e1,stroke:#f9a825
